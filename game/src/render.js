@@ -1,6 +1,6 @@
 // POSTMARK PANIC — DOM rendering. Airmail paper, perforated stamps, big readable cards.
 import { CARDS, DISTRICTS, RELICS } from './data.js';
-import { cardCost, expressBonus, intentOf, reachable, nodeById } from './engine.js';
+import { cardCost, expressBonus, intentOf, incomingDamage, reachable, nodeById } from './engine.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 const RARITY = { starter: '#8a7a5c', common: '#2e6fb7', uncommon: '#2e9e6b', rare: '#c9920e', status: '#9e9e9e' };
@@ -36,9 +36,11 @@ function topbar(run) {
 }
 function foeHtml(foe, idx, selected) {
   const intent = intentOf(foe);
+  const next = foe.hp > 0 ? intentOf(foe, 1) : null;
   const pct = Math.max(0, Math.round(100 * foe.hp / foe.maxHp));
   return `<button class="foe ${foe.hp <= 0 ? 'dead' : ''} ${selected ? 'sel' : ''}" data-act="target" data-idx="${idx}" style="--hue:${foe.hue}">
     <span class="intent ${intent.k}">${intent.label}</span>
+    ${next ? `<span class="nextintent" title="What this foe does next turn">then → ${next.label}</span>` : ''}
     <span class="ficon">${foe.icon}</span>
     <span class="fname">${esc(foe.name)}</span>
     <span class="hpbar"><i style="width:${pct}%"></i><b>${Math.max(0, foe.hp)}/${foe.maxHp}</b></span>
@@ -51,6 +53,13 @@ function foeHtml(foe, idx, selected) {
 function combatHtml(run, ui) {
   const c = run.combat;
   const aliveIdx = c.foes.map((f, i) => f.hp > 0 ? i : -1).filter(i => i >= 0);
+  const incoming = incomingDamage(run);
+  const through = Math.max(0, incoming - c.block);
+  const forecast = incoming === 0
+    ? '<span class="forecast calm">✓ no damage incoming</span>'
+    : through === 0
+      ? `<span class="forecast safe">⛨ incoming ${incoming} — fully blocked</span>`
+      : `<span class="forecast danger">⚠ incoming ${incoming} · Block ${c.block} → ${through} gets through</span>`;
   return `${topbar(run)}
   <main class="stage combat">
     <div class="foes">${c.foes.map((f, i) => foeHtml(f, i, ui.target === aliveIdx.indexOf(i))).join('')}</div>
@@ -65,6 +74,7 @@ function combatHtml(run, ui) {
         ${c.stamp ? `<span class="bad">⬢ Stamped ${c.stamp}</span>` : ''}
         ${c.tangle ? `<span class="bad">≋ Tangled ${c.tangle}</span>` : ''}
         <span class="turn">Turn ${c.turn}</span>
+        ${forecast}
       </div>
       <div class="log">${run.log.map(l => `<div>${esc(l)}</div>`).join('')}</div>
     </div>

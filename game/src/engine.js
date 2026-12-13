@@ -79,11 +79,19 @@ function foeInstance(rng, id, district) {
   return { id, name: f.name, icon: f.icon, hue: f.hue, hp, maxHp: hp, block: 0,
            muscle: 0, stamp: 0, tangle: 0, moveIdx: ri(rng, 0, f.moves.length - 1), flash: 0 };
 }
-export function intentOf(foe) {
-  const mv = FOES[foe.id].moves[foe.moveIdx % FOES[foe.id].moves.length];
+export function intentOf(foe, offset = 0) {
+  const moves = FOES[foe.id].moves;
+  const mv = moves[(foe.moveIdx + offset) % moves.length];
   if (mv.k === 'hit') {
-    let d = Math.max(3, mv.d - 2) + foe.muscle;
-    if (foe.tangle > 0) d = Math.floor(d * 0.75);
+    // A previewed hit must price in what happens before it lands: a buff
+    // queued ahead of it raises Muscle, and Tangle ticks down each turn.
+    let muscle = foe.muscle;
+    for (let i = 0; i < offset; i++) {
+      const prior = moves[(foe.moveIdx + i) % moves.length];
+      if (prior.k === 'buff') muscle += prior.m;
+    }
+    let d = Math.max(3, mv.d - 2) + muscle;
+    if (Math.max(0, foe.tangle - offset) > 0) d = Math.floor(d * 0.75);
     return { ...mv, label: `⚔ ${d}${mv.hits > 1 ? '×' + mv.hits : ''}`, dmg: d };
   }
   if (mv.k === 'guard') return { ...mv, label: `⛨ Block ${mv.b}` };
@@ -91,6 +99,17 @@ export function intentOf(foe) {
   if (mv.k === 'debuff') return { ...mv, label: mv.tangle ? `≋ Tangle ${mv.tangle}` : `⬢ Stamp ${mv.stamp}` };
   if (mv.k === 'junk') return { ...mv, label: `✕ Junk ×${mv.n}` };
   return { ...mv, label: '‼ CHARGING…' };
+}
+// Total damage living foes will deal when the turn ends, before Block.
+// Lets the UI warn the courier how much is actually getting through.
+export function incomingDamage(run) {
+  if (!run.combat) return 0;
+  return run.combat.foes
+    .filter(foe => foe.hp > 0)
+    .reduce((sum, foe) => {
+      const mv = intentOf(foe);
+      return sum + (mv.k === 'hit' ? mv.dmg * (mv.hits || 1) : 0);
+    }, 0);
 }
 
 export function startCombat(run, kind) {
